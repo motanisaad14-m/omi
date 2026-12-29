@@ -173,7 +173,7 @@ android {
 
     signingConfigs {
         release {
-            if (System.getenv()["CI"]) { // CI=true is exported by Codemagic
+            if (System.getenv()["CI"] && System.getenv()["CM_KEYSTORE_PATH"]) { // CI=true is exported by Codemagic; GitHub Actions has CI but no Codemagic keystore
                 storeFile file(System.getenv()["CM_KEYSTORE_PATH"])
                 storePassword System.getenv()["CM_KEYSTORE_PASSWORD"]
                 keyAlias System.getenv()["CM_KEY_ALIAS"]
