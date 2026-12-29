@@ -431,6 +431,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
   }
 
+  // AI Listener (phone-first fork): Home's primary record button is always visible; custody, not
+  // pendant connection, decides what a tap does.
+  group('The primary record button', () {
+    final button = find.byKey(const Key('home_phone_mic_record'));
+
+    testWidgets('visible with no pendant, and a tap starts the phone mic', (tester) async {
+      final capture = _FakeCapture();
+      await pump(tester, capture, body: const Center(child: HomePhoneMicRecordButton()));
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+      expect(capture.starts, 1);
+      expect(capture.liveCaptureSource, 'phone');
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('visible while a pendant records; a tap opens the live recording instead', (tester) async {
+      final capture = _FakeCapture()
+        ..canStartPhoneMic = false
+        ..liveCaptureSource = 'omi';
+      var opened = 0;
+      await pump(tester, capture, body: Center(child: HomePhoneMicRecordButton(onOpenLive: () => opened++)));
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+      expect(capture.starts, 0, reason: 'the phone cannot join a pendant recording');
+      expect(opened, 1);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('blocked with nothing live: a tap says so instead of failing silently', (tester) async {
+      final capture = _FakeCapture()..canStartPhoneMic = false;
+      await pump(tester, capture, body: const Center(child: HomePhoneMicRecordButton()));
+      await tester.tap(button);
+      await tester.pump();
+      expect(capture.starts, 0);
+      expect(find.textContaining('Something went wrong'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
   group('The header pill', () {
     testWidgets('away: the greyed pendant and "Not connected", no slash and no ring', (tester) async {
       await pumpHeader(tester, _FakeCapture(), paired: omi);

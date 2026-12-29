@@ -20,7 +20,6 @@ import 'package:omi/pages/onboarding/permissions/fresh_permissions_step.dart';
 import 'package:omi/pages/onboarding/permissions/onboarding_permissions_panel.dart';
 import 'package:omi/pages/onboarding/permissions/permission_priming_step.dart';
 import 'package:omi/pages/onboarding/primary_language/primary_language_widget.dart';
-import 'package:omi/pages/voice_profile/activation_capture.dart';
 import 'package:omi/providers/appearance_provider.dart';
 import 'package:omi/providers/capture_provider.dart';
 import 'package:omi/providers/device_provider.dart';
@@ -165,11 +164,11 @@ class _DeviceGateFlowState extends State<DeviceGateFlow> {
     return devices.isConnected && devices.connectedDevice != null;
   }
 
-  /// The first-memory step listens through an Omi (the phone microphone no longer records,
-  /// SCA-4440). Without one it could only ask to pair again, so the flow goes past it. Read when the
-  /// step would open, never from what pairing reported: a pendant can connect or drop while an offer
-  /// or the training is on screen.
-  bool get _canTeach => _omiConnected || DemoActivationCapture.enabled;
+  /// The first-memory step always runs (AI Listener phone-first fork): through a connected Omi
+  /// when it is streaming, otherwise through the phone microphone, so nobody waits at Connect for
+  /// a pendant before their first recording. (This flow itself is pinned off for new runs; a run
+  /// resumed into it still gets the phone-mic first recording.)
+  bool get _canTeach => true;
 
   /// Steps the tuning payload leaves out (`onboarding_skip`). The name, the permissions, the language
   /// and Connect are always shown.

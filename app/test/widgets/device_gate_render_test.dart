@@ -38,7 +38,8 @@ const _phones = {
   'se': (size: Size(375, 667), top: 20.0, bottom: 0.0),
 };
 
-DeviceGate _gate(BuildContext context) => DeviceGate(exitLabel: context.l10n.onboardingNoOmiYet, onExit: () {});
+// AI Listener (phone-first fork): the way out is always Not Now; nobody waits for a pendant.
+DeviceGate _gate(BuildContext context) => DeviceGate(exitLabel: context.l10n.notNow, onExit: () {});
 
 BtDevice _device(String id) =>
     BtDevice(name: 'Omi', id: id, type: DeviceType.omi, rssi: 0, locator: DeviceLocator.bluetooth(deviceId: id));
@@ -199,7 +200,7 @@ void main() {
       });
     }
 
-    testWidgets('no answer from the server on $phone: asking again fits, at the largest text too', (tester) async {
+    testWidgets('no answer from the server on $phone: Not Now fits, at the largest text too', (tester) async {
       SharedPreferencesUtil().uid = 'newcomer';
       RetentionTuning.apply({'onboarding_connect_first': 100});
       addTearDown(RetentionTuning.resetForTesting);
@@ -218,9 +219,11 @@ void main() {
           locale: locale,
         );
         expect(tester.takeException(), isNull);
-        for (final key in ['device_gate_ask_again', 'device_gate_menu']) {
-          expect(find.byKey(Key(key)).hitTestable(), findsOneWidget, reason: key);
-        }
+        expect(find.byKey(const Key('device_gate_menu')).hitTestable(), findsOneWidget);
+        // At the largest text the exit is below the fold; it must be reachable by scrolling.
+        await tester.scrollUntilVisible(find.byKey(const Key('pairing_wake_exit')), 120,
+            scrollable: find.byType(Scrollable).first);
+        expect(find.byKey(const Key('pairing_wake_exit')).hitTestable(), findsOneWidget);
         await captureRenderFrame(tester, 'no-answer-$phone-${locale.languageCode}');
         await tester.pumpWidget(const SizedBox.shrink());
       }

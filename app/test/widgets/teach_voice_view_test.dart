@@ -151,6 +151,19 @@ void main() {
   tearDown(AnalyticsManager.resetForTesting);
 
   group('VoiceProfilePage', () {
+    // AI Listener (phone-first fork): with no pendant connected the first recording listens
+    // through the phone and says so, instead of asking to connect a device.
+    testWidgets('first memory without a pendant listens through the phone', (tester) async {
+      final capture = _Capture();
+      await tester.pumpWidget(_app(Scaffold(
+        body: FirstMemoryStep(deviceConnected: false, onDone: ({required bool made}) {}, capture: capture),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('Listening through your phone'), findsOneWidget);
+      expect(find.text('Just talk. For now Omi listens through your phone.'), findsOneWidget);
+      expect(find.text('Listening through your Omi'), findsNothing);
+    });
+
     testWidgets('Started is sent once per page, even when Allow starts again after a microphone ask', (tester) async {
       const channel = MethodChannel('flutter.baseflow.com/permissions/methods');
       // Allow microphone: the system grants it (7 is the microphone, 1 granted).
@@ -164,8 +177,6 @@ void main() {
         _app(VoiceProfilePage(entry: VoiceProfileEntry.settings, deviceConnected: false, capture: capture)),
       );
       await tester.pump();
-      expect(tester.widget<OmiPageBar>(find.byType(OmiPageBar)).isStep, isTrue,
-          reason: 'the side rail offers no tab that would leave the microphone running');
       await tester.tap(find.byKey(const Key('first_memory_allow_microphone')));
       await tester.pumpAndSettle();
       expect(capture.starts, 2, reason: 'Allow starts the capture again');

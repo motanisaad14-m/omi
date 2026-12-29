@@ -53,7 +53,9 @@ enum RetentionKnob {
   /// [RetentionTuning.picks]: the same accounts stay in as the number grows. A share here, not the rule's
   /// rollout, because the rule also carries values meant for everyone. 0 switches it off; a run past
   /// Connect ends in the order it began in.
-  onboardingConnectFirst('onboarding_connect_first', 0, min: 0, max: 100),
+  // AI Listener (phone-first fork): max 0 pins this off — no server payload can
+  // put a phone-only user into the device-gate waiting room.
+  onboardingConnectFirst('onboarding_connect_first', 0, min: 0, max: 0),
 
   /// 1: the omi.me look outside onboarding, in light mode: its page colour, raised pill buttons and the
   /// colour wash behind Home. 0: today's look. Followed while the app runs, like the appearance setting.
@@ -83,7 +85,10 @@ enum RetentionList {
 
   /// Onboarding steps that are not shown. Sign-in, the data notice, the name, every permission,
   /// the language and pairing cannot be listed.
-  onboardingSkip('onboarding_skip', ['first_memory', 'device_tutorial', 'about', 'found_omi', 'ai_tools']);
+  // AI Listener (phone-first fork): 'first_memory' is not listable either — the first recording
+  // (through the phone microphone when no pendant is connected) is the point of onboarding, so no
+  // server payload can skip it. A payload naming it is refused as out of range and dropped.
+  onboardingSkip('onboarding_skip', ['device_tutorial', 'about', 'found_omi', 'ai_tools']);
 
   const RetentionList(this.wireName, this.allowed);
 

@@ -7,7 +7,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import 'package:omi/backend/preferences.dart';
-import 'package:omi/pages/capture/connect.dart';
 import 'package:omi/pages/voice_profile/activation_capture.dart';
 import 'package:omi/providers/capture_provider.dart';
 import 'package:omi/providers/conversations_v3_provider.dart';
@@ -53,8 +52,8 @@ class TeachVoiceEvents {
 /// The one way the app teaches Omi the reader's voice: the reader talks freely for a few sentences
 /// while the live transcript comes in. The talk becomes a real conversation on Home (the recording
 /// is closed on Continue so it is summarized now) and its audio becomes the voice profile. The words
-/// come from the reader's Omi; without one the page asks to connect it first (SCA-4440: the phone
-/// microphone no longer records conversations).
+/// come from the reader's Omi when it is streaming, otherwise from the phone microphone
+/// (AI Listener phone-first fork: no pendant is ever required to make the first recording).
 ///
 /// Hosts give it a [frame]: first run puts it in the onboarding card (`FirstMemoryStep`), Home and
 /// Settings in a pushed page (`VoiceProfilePage`).
@@ -102,7 +101,7 @@ class TeachVoiceView extends StatefulWidget {
   State<TeachVoiceView> createState() => _TeachVoiceViewState();
 }
 
-enum _Phase { starting, listening, needsMicrophone, needsDevice, failed, busy, paused }
+enum _Phase { starting, listening, needsMicrophone, failed, busy, paused }
 
 class _TeachVoiceViewState extends State<TeachVoiceView> {
   late final ActivationCapture _capture = widget.capture ?? _defaultCapture();
@@ -113,7 +112,9 @@ class _TeachVoiceViewState extends State<TeachVoiceView> {
     }
     return PipelineActivationCapture(
       context,
-      expectDevice: true,
+      // Only wait for a pendant that is actually connected; a phone-only reader starts at once
+      // through the phone microphone.
+      expectDevice: widget.deviceConnected,
       standalone: widget.standalone,
     );
   }
@@ -162,28 +163,7 @@ class _TeachVoiceViewState extends State<TeachVoiceView> {
     PlatformManager.instance.analytics.track(event, properties: {...properties, ...widget.events.properties});
   }
 
-  /// Connected from this page's own prompt.
-  bool _connectedHere = false;
-
-  /// No Omi to listen through. Tests and the demo bring their own capture.
-  bool get _needsDevice =>
-      !widget.deviceConnected && !_connectedHere && widget.capture == null && !DemoActivationCapture.enabled;
-
-  Future<void> _connectDevice() async {
-    OmiHaptics.selection();
-    final connected = await Navigator.of(context).push<bool>(omiPageRoute(
-      builder: (routeContext) => ConnectDevicePage(onConnected: () => Navigator.of(routeContext).pop(true)),
-    ));
-    if (connected != true || !mounted || _left) return;
-    _connectedHere = true;
-    await _start();
-  }
-
   Future<void> _start() async {
-    if (_needsDevice) {
-      setState(() => _phase = _Phase.needsDevice);
-      return;
-    }
     setState(() => _phase = _Phase.starting);
     final result = await _capture.start();
     if (!mounted || _left) return;
@@ -335,7 +315,10 @@ class _TeachVoiceViewState extends State<TeachVoiceView> {
     }
     final fresh = OmiFreshScope.of(context);
     // While another recording runs or the Omi is paused, the talk instructions would contradict the notice below.
-    final talk = _phase != _Phase.busy && _phase != _Phase.paused && _phase != _Phase.needsDevice;
+    final talk = _phase != _Phase.busy && _phase != _Phase.paused;
+    // Which microphone is (or will be) listening, for the copy: once listening, the capture
+    // knows; before that, a connected pendant is expected to stream.
+    final throughDevice = _phase == _Phase.listening ? _capture.usesDevice : widget.deviceConnected;
     return widget.frame(
       context,
       [
@@ -344,14 +327,14 @@ class _TeachVoiceViewState extends State<TeachVoiceView> {
           OmiFreshHead(
             kicker: l10n.freshKickerFirstRecording,
             title: l10n.firstMemoryFreeTalkTitle,
-            body: talk ? l10n.firstMemoryFreeTalkDevice : null,
+            body: talk ? (throughDevice ? l10n.firstMemoryFreeTalkDevice : l10n.firstMemoryFreeTalkPhone) : null,
           )
         else
           Semantics(header: true, child: Text(l10n.firstMemoryFreeTalkTitle, style: OmiType.title1)),
         if (talk && !fresh) ...[
           const SizedBox(height: OmiSpacing.xs),
           Text(
-            l10n.firstMemoryFreeTalkDevice,
+            throughDevice ? l10n.firstMemoryFreeTalkDevice : l10n.firstMemoryFreeTalkPhone,
             style: OmiType.subhead.copyWith(color: OmiColors.textSecondary, height: 1.45),
           ),
           const SizedBox(height: OmiSpacing.xs),
@@ -363,8 +346,6 @@ class _TeachVoiceViewState extends State<TeachVoiceView> {
         const SizedBox(height: OmiSpacing.lg),
         if (_phase == _Phase.needsMicrophone)
           _Notice(text: l10n.firstMemoryMicrophoneNeeded)
-        else if (_phase == _Phase.needsDevice)
-          _Notice(key: const Key('voice_profile_needs_device'), text: l10n.firstCaptureConnectDescription)
         else if (_phase == _Phase.failed)
           _Notice(text: l10n.firstMemoryCouldNotStart)
         else if (_phase == _Phase.paused)
@@ -385,7 +366,7 @@ class _TeachVoiceViewState extends State<TeachVoiceView> {
             text: _capture.liveText,
             level: _capture.level,
             listening: _phase == _Phase.listening,
-            source: l10n.firstMemoryListeningDevice,
+            source: throughDevice ? l10n.firstMemoryListeningDevice : l10n.firstMemoryListeningPhone,
           ),
       ],
       [
@@ -398,13 +379,6 @@ class _TeachVoiceViewState extends State<TeachVoiceView> {
             label: l10n.firstMemoryAllowMicrophone,
             expand: true,
             onPressed: _allowMicrophone,
-          )
-        else if (_phase == _Phase.needsDevice)
-          OmiButton(
-            key: const Key('voice_profile_connect_device'),
-            label: l10n.connectDevice,
-            expand: true,
-            onPressed: _connectDevice,
           )
         else if (_phase == _Phase.paused)
           OmiButton(

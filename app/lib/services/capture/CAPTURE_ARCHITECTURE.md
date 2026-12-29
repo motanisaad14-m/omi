@@ -46,8 +46,8 @@ foreground service until the input closes. Interruptions end the input epoch. St
 input and awaits durable custody before Finish succeeds. Reconstructed clients recover existing
 WALs and start idle. Legacy Transcribe Later holds still require user action.
 
-Set `mobile-phone-mic-disabled` to true to refuse starts and end active phone input on the next
-health check after the cached flag updates. Socket connection and reconnect use `source=phone`;
+AI Listener (phone-first fork): `mobile-phone-mic-disabled` no longer refuses starts or ends
+active phone input; a legacy persisted `true` is cleared by the periodic gate refresh. Socket connection and reconnect use `source=phone`;
 the shared upload filenames retain a phone source marker.
 
 ## Dispatch and I/O

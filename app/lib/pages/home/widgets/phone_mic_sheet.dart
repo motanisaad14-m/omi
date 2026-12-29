@@ -1,7 +1,9 @@
-// The phone mic's one Start (SCA-6403): a sheet behind the header's device pill, offered only while
-// no pendant is connected and the capture layer says the phone may start. Home has no other entry.
-// Once the mic is live the pill itself is the recording indicator; Finish on its Listening page is
-// the one stop.
+// The phone mic's Starts (SCA-6403): Home's primary record button in the header
+// ([HomePhoneMicRecordButton], AI Listener phone-first fork: always visible, pendant or not), and
+// the sheet behind the header's device pill while no pendant is connected. Both go through the
+// one explicit Start ([startPhoneMicFrom]) and the capture layer's custody decides whether the
+// phone may start. Once the mic is live the pill itself is the recording indicator; Finish on its
+// Listening page is the one stop.
 
 import 'dart:async';
 
@@ -19,6 +21,7 @@ import 'package:omi/providers/device_provider.dart';
 import 'package:omi/services/audio_sources/microphone_access.dart';
 import 'package:omi/ui/ui.dart';
 import 'package:omi/utils/l10n_extensions.dart';
+import 'package:omi/widgets/header_circle_button.dart';
 
 /// Whether tapping the device pill should open [PhoneMicSheet] instead of going straight to the
 /// device or pairing page. False whenever the phone may not start (a kill switch, a call, another
@@ -414,6 +417,52 @@ class PhoneMicRecordingPillContent extends StatelessWidget {
             },
           ),
       ],
+    );
+  }
+}
+
+/// Home's primary record action (AI Listener phone-first fork): a microphone button in the header,
+/// visible in every pendant state — no pendant, paired but away, or connected. Tapping it starts
+/// the phone microphone at once when capture custody allows ([startPhoneMicFrom]); while any
+/// recording is live (the phone's own, or a pendant's, which the phone cannot join) it opens the
+/// Listening page, whose Finish is the one stop, so ending that recording is one tap away. When
+/// neither is possible (a call, Transcribe Later, another owner) it says so instead of failing
+/// silently. Pendant capture itself is untouched: a connected pendant keeps streaming as before.
+class HomePhoneMicRecordButton extends StatelessWidget {
+  const HomePhoneMicRecordButton({super.key, this.color, this.onOpenLive});
+
+  /// The header circle's fill, matching the neighbouring header buttons.
+  final Color? color;
+
+  /// Opens the Listening page for the recording already live.
+  final VoidCallback? onOpenLive;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.select<CaptureProvider?, ({bool canStart, bool live, bool phoneLive})>((c) => (
+          canStart: c?.canStartPhoneMic ?? false,
+          live: c?.liveCaptureSource != null,
+          phoneLive: c?.liveCaptureSource == 'phone',
+        ));
+    final l10n = context.l10n;
+    return HeaderCircleButton(
+      key: const Key('home_phone_mic_record'),
+      color: color,
+      semanticLabel: state.phoneLive ? '${l10n.listening}, ${l10n.phone}' : l10n.recordWithPhoneMic,
+      showDot: state.phoneLive,
+      dotColor: OmiColors.danger,
+      icon: Icon(Icons.mic_rounded, size: 20, color: OmiColors.textSecondary),
+      onTap: () {
+        if (state.canStart) {
+          unawaited(startPhoneMicFrom(context));
+        } else if (state.live) {
+          OmiHaptics.selection();
+          onOpenLive?.call();
+        } else {
+          OmiHaptics.error();
+          OmiFeedback.error(context, l10n.somethingWentWrong);
+        }
+      },
     );
   }
 }

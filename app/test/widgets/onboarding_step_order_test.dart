@@ -372,37 +372,30 @@ void main() {
       expect(find.byType(FirstMemoryStep), findsOneWidget);
     });
 
-    testWidgets('left the training with the Omi off: the first recording waits for it, or Not Now', (tester) async {
-      for (final comesBack in [true, false]) {
-        SharedPreferencesUtil().deviceOnboardingCompleted = false;
-        await _save(DeviceGateFlowStep.training); // and once more from the waiting screen itself
-        final devices = await _open(tester);
-        devices.connect();
-        await _settle(tester);
-        expect(_training, findsOneWidget);
-        devices.drop();
-        await _leaveTraining(tester);
-        expect(_connect, findsOneWidget);
-        expect(find.byType(NameWidget), findsNothing);
-        expect(_mayLeave(tester), isTrue);
-        if (comesBack) {
-          devices.connect();
-        } else {
-          await tester.tap(find.byKey(const Key('pairing_wake_exit')));
-        }
-        await _settle(tester);
-        expect(_training, findsNothing);
-        expect(find.byType(comesBack ? FirstMemoryStep : NameWidget), findsOneWidget);
-      }
+    // AI Listener (phone-first fork): with the Omi off after training, the first recording runs
+    // through the phone microphone instead of waiting at Connect for the pendant to come back.
+    testWidgets('left the training with the Omi off: the first recording runs on the phone mic', (tester) async {
+      SharedPreferencesUtil().deviceOnboardingCompleted = false;
+      await _save(DeviceGateFlowStep.training);
+      final devices = await _open(tester);
+      devices.connect();
+      await _settle(tester);
+      expect(_training, findsOneWidget);
+      devices.drop();
+      await _leaveTraining(tester);
+      expect(_training, findsNothing);
+      expect(_connect, findsNothing);
+      expect(find.byType(FirstMemoryStep), findsOneWidget);
     });
 
-    testWidgets('killed in the training, then Not Now: on to the name without the pendant', (tester) async {
+    // AI Listener: Not Now without a pendant still gets the first recording, on the phone mic.
+    testWidgets('killed in the training, then Not Now: the first recording on the phone mic', (tester) async {
       await _save(DeviceGateFlowStep.training);
       await _open(tester);
       await tester.tap(find.byKey(const Key('pairing_wake_exit')));
       await _settle(tester);
       expect(_training, findsNothing);
-      expect(find.byType(NameWidget), findsOneWidget);
+      expect(find.byType(FirstMemoryStep), findsOneWidget);
     });
 
     testWidgets('brings back the Omi connected before: the training and the first conversation need it',
@@ -429,26 +422,27 @@ void main() {
       expect(_mayLeave(tester), isTrue);
     });
 
-    testWidgets('of the first recording waits for the Omi at Connect, then opens the recording', (tester) async {
+    // AI Listener: a relaunch into the first recording opens it at once; the phone mic covers
+    // for a pendant that has not come back yet, so there is no wait at Connect.
+    testWidgets('of the first recording opens it at once, pendant back or not', (tester) async {
       await _connectedHere();
       SharedPreferencesUtil().deviceOnboardingCompleted = true;
       await _save(DeviceGateFlowStep.firstMemory);
-      final devices = await _open(tester);
-      expect(_connect, findsOneWidget);
-      expect(_mayLeave(tester), isTrue);
+      await _open(tester);
+      expect(_connect, findsNothing);
       expect(_saved, 'firstMemory', reason: 'another kill comes back to the same place');
-      devices.connect();
-      await _settle(tester);
       expect(find.byType(FirstMemoryStep), findsOneWidget);
     });
 
-    testWidgets('of the first recording goes past it when the payload leaves it out', (tester) async {
+    // AI Listener: 'first_memory' is not a skippable step in this fork, so a payload naming it
+    // is refused and the first recording still opens.
+    testWidgets('of the first recording opens it even when the payload tries to leave it out', (tester) async {
       await _connectedHere();
       skip(['first_memory']);
       await _save(DeviceGateFlowStep.firstMemory);
       await _open(tester);
-      expect(find.byType(NameWidget), findsOneWidget);
-      expect(_saved, 'name');
+      expect(find.byType(FirstMemoryStep), findsOneWidget);
+      expect(_saved, 'firstMemory');
     });
 
     test('past Connect is one saved at the training or later', () async {
@@ -525,7 +519,8 @@ void main() {
       expect(_training, findsOneWidget);
     });
 
-    testWidgets('no training and no recording for a pendant that dropped while the offer was open', (tester) async {
+    testWidgets('no training, and the phone-mic first recording, for a pendant that dropped while the offer was open',
+        (tester) async {
       final offer = Completer<void>();
       final devices = await atConnect(tester, afterPairing: () => offer.future);
       devices.connect();
@@ -534,7 +529,8 @@ void main() {
       offer.complete();
       await _settle(tester);
       expect(_training, findsNothing);
-      expect(find.byType(NameWidget), findsOneWidget);
+      // AI Listener: the first recording runs on the phone mic instead of being skipped.
+      expect(find.byType(FirstMemoryStep), findsOneWidget);
     });
 
     for (final (reason, prepare, name, type) in [
@@ -557,14 +553,16 @@ void main() {
       });
     }
 
-    testWidgets('the kill switch lets a reader held there on without an Omi', (tester) async {
+    // AI Listener: connect-first is pinned off, so a reader without an Omi is never held at
+    // Connect; Not Now goes to the phone-mic first recording.
+    testWidgets('a reader without an Omi goes on to the phone-mic first recording', (tester) async {
       await atConnect(tester);
-      RetentionTuning.apply({'onboarding_connect_first': 0});
+      RetentionTuning.apply({'onboarding_connect_first': 100});
       await _settle(tester);
       await tester.tap(find.byKey(const Key('pairing_wake_exit')));
       await _settle(tester);
-      expect(find.byType(NameWidget), findsOneWidget);
-      expect(_saved, 'name');
+      expect(find.byType(FirstMemoryStep), findsOneWidget);
+      expect(_saved, 'firstMemory');
     });
   });
 

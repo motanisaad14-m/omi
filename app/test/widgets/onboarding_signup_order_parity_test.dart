@@ -9,6 +9,7 @@ import 'package:omi/backend/preferences.dart';
 import 'package:omi/l10n/app_localizations.dart';
 import 'package:omi/models/subscription.dart';
 import 'package:omi/pages/onboarding/device_gate/device_gate_flow.dart';
+import 'package:omi/pages/onboarding/first_memory/first_memory_step.dart';
 import 'package:omi/pages/onboarding/found_omi/found_omi_widget.dart';
 import 'package:omi/pages/onboarding/variants/pocket/pocket_onboarding_flow.dart';
 import 'package:omi/pages/onboarding/variants/pocket/pocket_pairing_step.dart';
@@ -299,7 +300,6 @@ void main() {
   const resume = 'onboarding/pocket/v3/resumeStep/$_uid';
   const paywall = 'onboarding/signupPaywall/$_uid';
   const downsell = 'onboarding/trialUpsell/$_uid';
-  const bypassed = 'onboarding/pocket/v3/voiceStepBypassed/$_uid';
   const consent = ['Onboarding Step AI Consent Completed', 'Onboarding Step Completed'];
   const opened = ['Paywall Variant Shown', 'Paywall Opened'];
 
@@ -333,13 +333,15 @@ void main() {
     expect(await world.stored(), {resume: _pairingStep, paywall: 'closed', downsell: true});
     expect(await world.events(tester), offered);
 
-    // Leaving Connect goes straight to the next step. No Omi connected, so that is past the
-    // first-memory step, which could only ask to pair again.
+    // Leaving Connect goes straight to the next step. AI Listener (phone-first fork): no Omi
+    // connected, so the first-memory step runs through the phone microphone instead of being
+    // bypassed, and nothing is stored as bypassed.
     await _skipPairing(tester);
     expect(find.byType(TrialPaywallPage), findsNothing);
     expect(find.byType(TrialUpsellContent), findsNothing);
-    expect(find.byType(FoundOmiWidget), findsOneWidget);
-    expect(await world.stored(), {resume: _pairingStep + 2, paywall: 'closed', downsell: true, bypassed: true});
+    expect(find.byType(FirstMemoryStep), findsOneWidget);
+    expect(find.byType(FoundOmiWidget), findsNothing);
+    expect(await world.stored(), {resume: _pairingStep + 1, paywall: 'closed', downsell: true});
     expect(await world.events(tester), [...offered, 'Onboarding Step Pairing Completed']);
     // The rule was never asked.
     expect(world.flags.reloads, 0);
@@ -430,9 +432,11 @@ void main() {
       expect(world.flags.orders, shown);
     }
 
-    testWidgets('100: a new run starts with an Omi, and says so once', (tester) async {
+    // AI Listener: onboarding_connect_first is pinned to 0, so even a 100 payload is refused and
+    // a new run gets the shipped (phone-first) order, uncounted.
+    testWidgets('100: pinned off, a new run still gets the shipped order', (tester) async {
       final world = await start(tester, percent: 100);
-      await expectOrder(tester, world, connectFirst: true, shown: ['connect_first']);
+      await expectOrder(tester, world, connectFirst: false, shown: []);
     });
 
     testWidgets('0: the shipped order, and nothing is counted', (tester) async {
@@ -440,18 +444,9 @@ void main() {
       await expectOrder(tester, world, connectFirst: false, shown: []);
     });
 
-    testWidgets('an account outside the share gets the shipped order and is counted there', (tester) async {
-      var share = 100;
-      SharedPreferences.setMockInitialValues({'uid': _uid});
-      await SharedPreferencesUtil.init();
-      while (share > 1) {
-        RetentionTuning.apply({'onboarding_connect_first': share});
-        if (!RetentionTuning.picks(RetentionKnob.onboardingConnectFirst)) break;
-        share--;
-      }
-      RetentionTuning.resetForTesting();
-      final world = await start(tester, percent: share);
-      await expectOrder(tester, world, connectFirst: false, shown: ['previous']);
+    testWidgets('every account is outside the pinned-off share and gets the shipped order', (tester) async {
+      final world = await start(tester, percent: 50);
+      await expectOrder(tester, world, connectFirst: false, shown: []);
     });
 
     testWidgets('a run that began in the shipped order ends in it, and is not counted as new', (tester) async {
@@ -464,9 +459,11 @@ void main() {
       await expectOrder(tester, world, connectFirst: true, shown: []);
     });
 
-    testWidgets('a relaunch before Connect is the same run: not counted again', (tester) async {
+    // AI Listener: connect-first is pinned off, so a run saved before Connect in that order
+    // resumes in the shipped phone-first order instead, and is not counted.
+    testWidgets('a relaunch before Connect resumes in the shipped order: not counted', (tester) async {
       final world = await start(tester, percent: 100, stored: () => connectFirstStep(DeviceGateFlowStep.language));
-      await expectOrder(tester, world, connectFirst: true, shown: []);
+      await expectOrder(tester, world, connectFirst: false, shown: []);
     });
   });
 }

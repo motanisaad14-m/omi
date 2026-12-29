@@ -23,6 +23,7 @@ import 'package:omi/services/capture/capture_mute_source.dart';
 import 'package:omi/services/capture/finish_outcome.dart';
 import 'package:omi/providers/conversation_provider.dart';
 import 'package:omi/providers/home_provider.dart';
+import 'package:omi/services/audio_sources/microphone_access.dart';
 import 'package:omi/services/capture/optimistic_processing.dart';
 import 'package:omi/services/live_preview/live_preview_controller.dart';
 import 'package:omi/services/live_preview/live_preview_coverage.dart';
@@ -238,6 +239,10 @@ class PipelineActivationCapture
   bool _screenCapturing = false;
   int _startIndex = 0;
   bool _device = false;
+
+  /// This page started the phone microphone, so this page stops it (Finish or Skip). A pendant
+  /// session is never stopped here: it was already streaming and keeps doing so.
+  bool _phoneStarted = false;
   bool _listening = false;
 
   /// [start] got past the busy check and may have changed capture; until then [cancel] touches
@@ -437,10 +442,27 @@ class PipelineActivationCapture
         // page never closes a conversation here: one with words in it made [_busy] true above.
         if (!standalone && _capture.segments.isNotEmpty) await _capture.forceProcessingCurrentConversation();
       } else {
-        // Conversations are captured only by a wearable (SCA-4440): with no Omi streaming there is
-        // nothing to listen through.
-        _handBack();
-        return ActivationStart.failed;
+        // AI Listener (phone-first fork): no Omi streaming, so the phone microphone is the capture
+        // device, through the same explicit Start Home uses (SCA-6403). Custody still decides: a
+        // call, another owner or a pendant awaiting reconnect makes canStartPhoneMic false and the
+        // step offers Skip instead of taking the microphone over.
+        if (!_capture.canStartPhoneMic) {
+          _handBack();
+          return ActivationStart.failed;
+        }
+        try {
+          await _capture.startPhoneMic();
+        } on MicrophonePermissionDenied {
+          // The page asks for the microphone and calls start again once it is allowed.
+          return ActivationStart.needsMicrophone;
+        }
+        _phoneStarted = true;
+        if (_cancelled) {
+          // Skipped while the microphone was starting: never leave it recording behind the step.
+          _phoneStarted = false;
+          await _capture.stopPhoneMic();
+          return ActivationStart.failed;
+        }
       }
       if (_cancelled) return ActivationStart.failed;
       _capture.suppressShortCaptureNotice = true;
@@ -655,12 +677,29 @@ class PipelineActivationCapture
         // voice from it. The dictation stays part of that conversation.
         Logger.debug('Voice page: the current conversation began before the page; leaving it open');
         _voice.clear();
+        if (_phoneStarted) {
+          _phoneStarted = false;
+          await _capture.stopPhoneMic();
+        }
         _handBack();
         return ActivationResult(transcript: transcript);
       }
       unawaited(_enrollVoice(_voice.takeBytes(), transcript));
-      // Ends the conversation now instead of after the usual silence, and adds it to Home.
-      await _capture.forceProcessingCurrentConversation();
+      if (_phoneStarted) {
+        _phoneStarted = false;
+        // The phone's one Finish (SCA-6403): stops the microphone, seals its audio and processes
+        // it. A Finish that made no request is saved for later by the capture layer; the notes
+        // wait below then simply times out into the transcript-only result.
+        try {
+          await _capture.finishCaptureWithOutcome();
+        } on FinishMadeNoRequest {
+          Logger.debug('Activation phone finish saved for later');
+        }
+      } else {
+        // Ends the conversation now instead of after the usual silence, and adds it to Home. The
+        // pendant itself keeps streaming.
+        await _capture.forceProcessingCurrentConversation();
+      }
       _handBack();
       final conversation = await created.future.timeout(timeout);
       final structured = conversation.structured;
@@ -703,6 +742,16 @@ class PipelineActivationCapture
     if (!_engaged) return;
     _stopListening();
     _voice.clear();
+    if (_phoneStarted) {
+      // Skip, Back or dispose: the microphone this page started stops with the page. Its audio so
+      // far is sealed by the capture layer like any stopped phone recording.
+      _phoneStarted = false;
+      try {
+        await _capture.stopPhoneMic();
+      } catch (e) {
+        Logger.debug('Activation phone stop failed: $e');
+      }
+    }
     _handBack();
   }
 }

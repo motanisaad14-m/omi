@@ -5,11 +5,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Tell Google Play Store that your app uses Bluetooth LE
-     Set android:required="true" if bluetooth is necessary -->
+    <!-- AI Listener (phone-first fork): a pendant is optional, so Bluetooth LE
+         must not exclude phones without it. The phone microphone is the
+         primary capture device. -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"
-        android:required="true" />
+        android:required="false" />
     <uses-feature
         android:name="android.software.companion_device_setup"
         android:required="false" />
@@ -81,7 +82,6 @@
         android:name=".MyApp"
         android:appComponentFactory="com.friend.ios.OmiComponentFactory"
         android:allowBackup="false"
-        android:dataExtractionRules="@xml/recording_data_extraction"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:requestLegacyExternalStorage="true"

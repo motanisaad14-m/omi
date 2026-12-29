@@ -16,7 +16,6 @@ import 'package:omi/pages/onboarding/permissions/onboarding_permissions_panel.da
 import 'package:omi/pages/onboarding/permissions/permission_priming_step.dart';
 import 'package:omi/pages/onboarding/primary_language/primary_language_widget.dart';
 import 'package:omi/pages/onboarding/variants/pocket/pocket_pairing_step.dart';
-import 'package:omi/pages/voice_profile/activation_capture.dart';
 import 'package:omi/providers/device_provider.dart';
 import 'package:omi/providers/usage_provider.dart';
 import 'package:omi/services/retention_tuning.dart';
@@ -96,8 +95,10 @@ class _PocketOnboardingFlowState extends State<PocketOnboardingFlow> {
   /// memory added.
   static String resumeKey(String uid) => 'onboarding/pocket/v3/resumeStep/$uid';
 
-  /// Set when the flow went past the first-memory step for want of an Omi; cleared when the step
-  /// opens. Kept on disk so Back takes the same path after a relaunch.
+  /// Set when the reader backs into Connect from the first-memory step (AI Listener phone-first
+  /// fork: the step always runs, so this no longer means it was bypassed for want of an Omi);
+  /// cleared when the first-memory step opens. Kept on disk so Connect stays open, instead of
+  /// auto-advancing on a connected Omi, after a relaunch too.
   static String voiceStepBypassedKey(String uid) => 'onboarding/pocket/v3/voiceStepBypassed/$uid';
 
   bool get _voiceStepBypassed => SharedPreferencesUtil().getBool(voiceStepBypassedKey(SharedPreferencesUtil().uid));
@@ -128,11 +129,10 @@ class _PocketOnboardingFlowState extends State<PocketOnboardingFlow> {
     return devices.isConnected && devices.connectedDevice != null;
   }
 
-  /// The first-memory step listens through an Omi (the phone microphone no longer records,
-  /// SCA-4440). Without one it could only ask to pair again, one screen after the reader said Not
-  /// Now or pairing failed, so the flow goes past it. Read when the step would open, never from
-  /// what pairing reported: a pendant can connect or drop while an offer is on screen.
-  bool get _canTeach => _omiConnected || DemoActivationCapture.enabled;
+  /// The first-memory step always runs (AI Listener phone-first fork): through a connected Omi
+  /// when it is streaming, otherwise through the phone microphone. Pairing is optional, so saying
+  /// Not Now there no longer skips the first recording.
+  bool get _canTeach => true;
 
   /// Steps the tuning payload leaves out (`onboarding_skip`). Only these four can be named: the
   /// name, each permission, the language and pairing are always shown.
@@ -277,8 +277,8 @@ class _PocketOnboardingFlowState extends State<PocketOnboardingFlow> {
       case kPrimaryLanguagePage:
         return PrimaryLanguageWidget(goNext: () => _step('Primary Language', kPairingPage));
       case kPairingPage:
-        // Back from a survey reached past the first-memory step: Connect stays open even if an Omi
-        // connected since; leaving it again picks the next step from the connection then.
+        // Back into Connect: it stays open even if an Omi is connected; leaving it again picks
+        // the next step from the connection then.
         return PocketPairingStep(onDone: _leavePairing, advanceOnReconnect: !_voiceStepBypassed);
       case kFirstMemoryPage:
         return FirstMemoryStep(deviceConnected: _deviceConnected, onDone: _leaveFirstMemory);
@@ -306,6 +306,7 @@ class _PocketOnboardingFlowState extends State<PocketOnboardingFlow> {
       case kPrimaryLanguagePage:
         _show(_afterLocation == kBackgroundPage ? kBackgroundPage : kLocationPage);
       case kFirstMemoryPage:
+        SharedPreferencesUtil().saveBool(voiceStepBypassedKey(SharedPreferencesUtil().uid), true);
         _show(kPairingPage);
       // Back the way the reader came: past the first-memory step goes to pairing; through it reopens
       // it only while an Omi is still there to listen.

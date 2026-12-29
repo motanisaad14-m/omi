@@ -372,22 +372,26 @@ void main() {
     expect(retiring.totalFrames, 1);
   });
 
-  test('the persisted operator kill refuses an offline Start before opening the input', () async {
+  // AI Listener (phone-first fork): a persisted upstream kill-switch value must not refuse an
+  // offline Start; the phone microphone is the primary capture device.
+  test('a persisted operator kill does not refuse an offline Start', () async {
     final directory = await Directory.systemTemp.createTemp('mic-kill-');
+    final input = _Input();
     final world = await CaptureReplayWorld.boot(
       tempDir: directory,
       initiallyConnected: false,
       initialPrefs: {'uid': 'owner', 'mobile-phone-mic-disabled': true},
-      microphoneInput: () => throw StateError('unexpected microphone open'),
+      microphoneInput: () => input,
     );
     addTearDown(() async {
       await world.dispose();
       await directory.delete(recursive: true);
     });
-    expect(world.controller.canStartPhoneMic, isFalse);
-    await expectLater(world.controller.startPhoneMic(), throwsStateError);
-    expect(world.sockets, isEmpty);
-    expect(world.controller.liveCaptureSource, isNull);
+    expect(world.controller.canStartPhoneMic, isTrue);
+    await world.controller.startPhoneMic();
+    expect(world.controller.liveCaptureSource, 'phone');
+    await world.controller.stopPhoneMic();
+    expect(input.stopped, isTrue);
   });
 
   for (final revoked in [false, true]) {

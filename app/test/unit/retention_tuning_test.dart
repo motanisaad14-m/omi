@@ -159,7 +159,8 @@ void main() {
     test('only these ids can ever be listed', () {
       expect(
           order.allowed, ['voice_profile', 'device_guide', 'new_owner_offer', 'free_minutes', 'locked_row', 'review']);
-      expect(skip.allowed, ['first_memory', 'device_tutorial', 'about', 'found_omi', 'ai_tools']);
+      // AI Listener: 'first_memory' cannot be listed, so no payload skips the first recording.
+      expect(skip.allowed, ['device_tutorial', 'about', 'found_omi', 'ai_tools']);
     });
 
     test('a valid list is kept in payload order, next to the numbers', () {
@@ -185,7 +186,8 @@ void main() {
         'location',
         'background',
         'language',
-        'pairing'
+        'pairing',
+        'first_memory'
       ]) {
         final parsed = RetentionTuning.parse({
           'onboarding_skip': [fixed, 'found_omi']
@@ -287,22 +289,14 @@ void main() {
       return accounts;
     }
 
-    test('0 is nobody, 100 everybody, 90 about nine in ten', () async {
+    // AI Listener (phone-first fork): the knob is pinned to 0 (max: 0), so any positive percent
+    // in a payload is out of range, refused, and nobody is ever picked into device-gate onboarding.
+    test('pinned off: no percent picks anybody', () async {
       expect(await picked(0), isEmpty);
-      expect((await picked(90)).length, inInclusiveRange(870, 930));
-      expect(await picked(100), hasLength(1000));
-      expect(reported, isEmpty);
-    });
-
-    test('raising the number adds accounts and drops none', () async {
-      var before = await picked(5);
-      expect(before, isNotEmpty);
-      for (final percent in [10, 50, 90, 100]) {
-        final now = await picked(percent);
-        expect(now.containsAll(before), isTrue, reason: '$percent%');
-        expect(now.length, greaterThan(before.length), reason: '$percent%');
-        before = now;
-      }
+      expect(await picked(90), isEmpty);
+      expect(await picked(100), isEmpty);
+      expect(knob.value, 0);
+      expect(reported, isNotEmpty, reason: 'the refused percents are reported as out of range');
     });
 
     test('nobody without a payload, and nobody signed out', () async {
