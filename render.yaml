@@ -11,7 +11,7 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     # Render injects $PORT; backend_server.py hardcodes 8080, so override.
-    dockerCommand: sh -c "uvicorn main:app --host 0.0.0.0 --port $PORT --loop uvloop --timeout-graceful-shutdown 60"
+    dockerCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --loop uvloop --timeout-graceful-shutdown 60
     healthCheckPath: /docs
     autoDeploy: true
     envVars:
