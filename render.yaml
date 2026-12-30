@@ -31,6 +31,8 @@ services:
         value: groq
       - key: STT_PRERECORDED_MODEL
         value: groq-whisper
+      - key: STT_SERVICE_MODELS
+        value: modulate-velma-2
       - key: MEMORY_ENABLED
         value: "on"
       - key: PYTHONUNBUFFERED
