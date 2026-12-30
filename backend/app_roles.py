@@ -154,6 +154,7 @@ from routers import (
     mobile_feedback,
     device_diagnostics,
     client_telemetry,
+    elara,
 )
 
 
@@ -322,6 +323,7 @@ ROUTER_MOUNTS: tuple[Mount, ...] = (
     Mount(desktop_tts_updates),
     Mount(screen_frames),
     Mount(review),
+    Mount(elara),  # Elara family companion layer
 )
 
 
