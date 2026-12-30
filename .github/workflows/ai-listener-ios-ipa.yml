@@ -1,0 +1,76 @@
+name: AI Listener iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_host:
+        description: Backend host the app should call (LAN IP of backend machine)
+        required: false
+        default: '127.0.0.1'
+        type: string
+  push:
+    branches:
+      - ai-listener/phone-first
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    env:
+      API_HOST: ${{ inputs.api_host || '127.0.0.1' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: app
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.44.5
+          cache: true
+
+      - name: Local Firebase configs and dev env (no secrets)
+        run: |
+          cp lib/firebase_options_local.dart lib/firebase_options_dev.dart
+          cp lib/firebase_options_local.dart lib/firebase_options_prod.dart
+          cp setup/prebuilt/GoogleService-Info-Local.plist ios/Runner/GoogleService-Info.plist
+          printf 'API_BASE_URL=http://%s:8000/\n' "$API_HOST" > .dev.env
+          printf 'API_BASE_URL=http://%s:8000/\n' "$API_HOST" > .env
+
+      - name: Generate Flutter code
+        run: |
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build unsigned iOS app
+        run: |
+          flutter build ios --flavor dev --release --no-codesign \
+            --dart-define=OMI_APP_PROFILE=local_dev \
+            --dart-define=OMI_API_BASE_URL=http://$API_HOST:8000/ \
+            --dart-define=OMI_FIREBASE_AUTH_EMULATOR_HOST=$API_HOST
+          ls build/ios/iphoneos/
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cd build/ipa && zip -r ../ai-listener-unsigned.ipa Payload
+          ls -lh ../ai-listener-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-listener-ipa
+          path: app/build/ai-listener-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
