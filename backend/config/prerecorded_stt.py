@@ -14,6 +14,7 @@ from enum import Enum
 
 from config.stt_provider_policy import (
     DEEPGRAM_SELF_HOSTED_PROVIDER,
+    GROQ_PROVIDER,
     MODULATE_PROVIDER,
     PARAKEET_PROVIDER,
     STTServingSurface,
@@ -50,6 +51,7 @@ class PrerecordedSTTService:
     MODULATE = 'modulate'
     PARAKEET = 'parakeet'
     SONIOX = 'soniox'
+    GROQ = 'groq'
 
 
 class PrerecordedSTTConfigurationError(RuntimeError):
@@ -92,6 +94,9 @@ PROVIDER_ENVIRONMENT_CONTRACTS: Mapping[str, ProviderEnvironmentContract] = {
         required_env=('HOSTED_PARAKEET_API_URL',),
         required_when_model_source_is_opaque=True,
     ),
+    # Opt-in self-hosted provider: required only when a Groq token is selected,
+    # never for opaque managed manifests.
+    PrerecordedSTTService.GROQ: ProviderEnvironmentContract(required_env=('GROQ_API_KEY',)),
 }
 
 
@@ -117,6 +122,8 @@ def provider_for_model_token(model: str) -> str | None:
         return PrerecordedSTTService.PARAKEET
     if provider == DEEPGRAM_SELF_HOSTED_PROVIDER:
         return PrerecordedSTTService.DEEPGRAM
+    if provider == GROQ_PROVIDER:
+        return PrerecordedSTTService.GROQ
     return None
 
 

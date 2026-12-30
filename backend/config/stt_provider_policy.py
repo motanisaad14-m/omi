@@ -28,6 +28,13 @@ DEEPGRAM_SELF_HOSTED_PROVIDER: Final = 'deepgram_self_hosted'
 MODULATE_PROVIDER: Final = 'modulate'
 PARAKEET_PROVIDER: Final = 'parakeet'
 SONIOX_PROVIDER: Final = 'soniox'
+GROQ_PROVIDER: Final = 'groq'
+# Groq Whisper model tokens selectable via STT_PRERECORDED_MODEL. Batch only:
+# Groq has no websocket streaming STT, so Groq never serves the live surface.
+GROQ_MODEL_TOKENS: Final[frozenset[str]] = frozenset(
+    {'groq-whisper', 'whisper-large-v3', 'whisper-large-v3-turbo'}
+)
+GROQ_DEFAULT_MODEL: Final = 'whisper-large-v3-turbo'
 
 DEEPGRAM_PROVIDERS: Final[tuple[str, ...]] = (DEEPGRAM_CLOUD_PROVIDER, DEEPGRAM_SELF_HOSTED_PROVIDER)
 DEEPGRAM_MODEL_TOKENS: Final[frozenset[str]] = frozenset({'deepgram', 'nova-2', 'nova-3', 'dg-nova-2', 'dg-nova-3'})
@@ -133,6 +140,10 @@ PROVIDER_SERVING_SURFACES: Final[Mapping[str, frozenset[STTServingSurface]]] = {
     SONIOX_PROVIDER: frozenset(
         {STTServingSurface.STREAMING, STTServingSurface.HELD_RECOVERY, STTServingSurface.PRERECORDED}
     ),
+    # AI Listener self-hosted batch STT (Groq Whisper, Hindi included). Only
+    # reachable when a deployment lists a Groq token in STT_PRERECORDED_MODEL;
+    # defaults below are unchanged, so managed traffic never selects it.
+    GROQ_PROVIDER: frozenset({STTServingSurface.PRERECORDED}),
 }
 
 # One independent call after a validated Modulate-empty held recovery, inside
@@ -390,6 +401,8 @@ def provider_for_model_token(model: str) -> str | None:
         return MODULATE_PROVIDER
     if normalized == 'soniox':
         return SONIOX_PROVIDER
+    if normalized in GROQ_MODEL_TOKENS:
+        return GROQ_PROVIDER
     if normalized in DEEPGRAM_MODEL_TOKENS:
         return DEEPGRAM_CLOUD_PROVIDER
     return None
@@ -468,4 +481,6 @@ def provider_for_service(service: object) -> str | None:
         return PARAKEET_PROVIDER
     if value == 'deepgram':
         return DEEPGRAM_CLOUD_PROVIDER
+    if value == 'groq':
+        return GROQ_PROVIDER
     return None

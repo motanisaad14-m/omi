@@ -171,3 +171,71 @@ dart-define for APK builds, as `setup.sh` does.
 - Phase 4: real STT with Hindi (Modulate/Soniox) + LLM key; Hinglish eval.
 - Replace upstream branding, bundle IDs and Firebase projects before any
   distribution.
+
+## Groq route (2026-12-30)
+
+One Groq key powers both intelligence surfaces in a self-hosted backend.
+The key lives **server-side only** (`GROQ_API_KEY` in the backend env) —
+never in the Flutter app, never committed.
+
+```bash
+GROQ_API_KEY=...                 # from console.groq.com
+MODEL_QOS=groq                   # every LLM feature -> Groq
+GROQ_LLM_MODEL=openai/gpt-oss-120b   # optional override (default shown)
+STT_PRERECORDED_MODEL=groq-whisper   # batch STT -> whisper-large-v3-turbo
+MEMORY_ENABLED=on                # summaries/memories need this on
+```
+
+- **LLM:** `groq` added to `OPENAI_COMPATIBLE_PROVIDERS`
+  (`backend/utils/llm/providers.py`, base `https://api.groq.com/openai/v1`)
+  and a `groq` Model-QoS profile (`backend/utils/llm/model_config.py`)
+  routing all features to Groq; `get_llm` bypasses the Omi gateway for Groq
+  (the gateway has no Groq lane). Default model verified against Groq
+  `/models` on 2026-12-30: `llama-3.3-70b-versatile` was **not** offered on
+  this account; `openai/gpt-oss-120b` is the strongest chat model listed.
+  `web_search` stays Perplexity-only.
+- **STT (batch):** Groq Whisper (`whisper-large-v3-turbo`, or
+  `whisper-large-v3`) added as a pre-recorded provider
+  (`config/stt_provider_policy.py`, `config/prerecorded_stt.py`,
+  `utils/stt/pre_recorded.py`), selectable via
+  `STT_PRERECORDED_MODEL=groq-whisper`. Hindi works; word timestamps are
+  returned. Whisper does **not diarize** — words arrive as `SPEAKER_00`
+  until speaker assignment/rename.
+- **Live streaming STT is NOT Groq.** Groq has no websocket STT API, so the
+  Groq route is recording -> upload -> batch transcription
+  (Transcribe-Later / sync path). Live captions still need
+  Modulate/Soniox or on-device STT. This is not faked.
+- **Embeddings are not Groq** (Groq serves none): memory vector search still
+  needs the existing OpenAI/Gemini embedding route or a future local model.
+- **Verified live 2026-12-30** with the owner's key (env only, not stored):
+  Hindi LLM prompt answered in Hindi via `get_llm('conv_structure')`;
+  a 6.4s Hindi TTS sample transcribed by `prerecorded_from_bytes` to
+  "नमस्ते, मेरा नाम प्रिंस है और मुझे कल सुबह दस बजे मीटिंग में जाना है."
+  with word timestamps, language `hi`. Unit tests:
+  `backend/tests/unit/test_groq_ai_listener.py` (5 passed) plus
+  prerecorded/policy suites (38 passed).
+- **To use it:** host this backend somewhere the phone can reach (own
+  Firebase project + the env above), then build the app pointing at that
+  backend (`OMI_API_BASE_URL`). The key alone does not make the installed
+  APK intelligent — the app talks to a backend, not to Groq directly.
+- **Languages (20+):** Whisper large-v3 supports ~99 languages with
+  automatic detection — the Groq route sends **no forced language hint**
+  by default (pin one only via `GROQ_WHISPER_LANGUAGE=<iso>`), which is
+  what makes **Hinglish / code-switched Hindi+English** work: Whisper
+  detects the mix itself. Verified live 2026-12-30 on a Hinglish sample
+  ("Bhai kal meeting hai, please report ready rakhna aur client ko call
+  kar lena") -> "भाई कल मीटिंग है, फ्लीज रिपोर्ट रेडी रखना और क्लाइंट को
+  कॉल कर लेना." (language `hi`). Main supported languages include Indian:
+  Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam,
+  Punjabi, Urdu, Odia, Assamese, Nepali, Sanskrit; and world: English,
+  Spanish, French, German, Italian, Portuguese, Russian, Arabic, Chinese,
+  Japanese, Korean, Turkish, Dutch, Polish, Indonesian, Vietnamese, Thai,
+  Persian, Hebrew, Ukrainian, Swedish, Norwegian, Danish, Finnish, Greek,
+  Czech, Romanian, Hungarian, Swahili, Filipino — well over 20, one key.
+  Quality varies by language; Hindi/Hinglish/English are the tested path.
+- **Summary language:** existing summary prompts already instruct
+  "Use the same language {language_code} for your response"
+  (`backend/utils/llm/conversation_processing.py`), so a Hindi/Hinglish
+  conversation (detected `hi`) gets its summary in Hindi/Hinglish style
+  rather than English. No prompt change was made (one prompt is
+  byte-identical-tested upstream).

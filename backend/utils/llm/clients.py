@@ -76,7 +76,9 @@ from utils.llm.model_config import (
 from utils.llm.model_constants import LUNA_MODEL
 from utils.llm.providers import (
     GEMINI_OPENAI_BASE_URL,
+    GROQ_OPENAI_BASE_URL,
     get_default_client,
+    groq_default_model,
     get_or_create_gemini_llm as _get_or_create_gemini_llm,
     get_or_create_openai_compatible_llm,
     _llm_cache,
@@ -687,6 +689,9 @@ def _create_byok_client(
     if provider == 'gemini':
         return _cached_openai_chat(model, byok_key, {**kwargs, 'base_url': GEMINI_OPENAI_BASE_URL})
 
+    if provider == 'groq':
+        return _cached_openai_chat(model, byok_key, {**kwargs, 'base_url': GROQ_OPENAI_BASE_URL})
+
     if provider == 'openrouter':
         # Gemini-based OpenRouter models reroute to Gemini direct via BYOK
         route_options = get_route_options(feature, model, provider)
@@ -745,6 +750,8 @@ def _byok_fallback_model(provider: str) -> str:
         return 'gemini-2.5-flash-lite'
     if provider == 'anthropic':
         return 'claude-sonnet-4-6'
+    if provider == 'groq':
+        return groq_default_model()
     return ''
 
 
@@ -887,8 +894,11 @@ def get_llm(
             byok_route_through_gateway = False
 
     effective_provider = _effective_byok_provider(model, provider)
-    route_through_gateway = (should_route_company_paid_features_through_gateway() and not byok_key) or (
-        bool(byok_key) and byok_route_through_gateway
+    # Groq is the self-hosted AI Listener provider: the Omi gateway has no Groq
+    # lane, so Groq routes always go direct with GROQ_API_KEY.
+    route_through_gateway = provider != 'groq' and (
+        (should_route_company_paid_features_through_gateway() and not byok_key)
+        or (bool(byok_key) and byok_route_through_gateway)
     )
     # VertexGeminiProvider._reject_byok() — Gemini BYOK must use the direct
     # OpenAI-compatible client, not the gateway lane.

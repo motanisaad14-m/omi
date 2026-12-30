@@ -12,6 +12,7 @@ _KNOWN_PROVIDERS = {
     PrerecordedSTTService.DEEPGRAM,
     PrerecordedSTTService.MODULATE,
     PrerecordedSTTService.PARAKEET,
+    PrerecordedSTTService.GROQ,
     # Live-path provider tokens (config.stt_provider_policy). The live socket
     # and failover paths label failures with these; omitting them laundered
     # every soniox and deepgram_cloud terminal failure to provider='unknown'

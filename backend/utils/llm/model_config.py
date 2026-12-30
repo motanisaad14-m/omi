@@ -152,10 +152,20 @@ BYOK_OPENAI_MODEL = LUNA_MODEL
 # https://openrouter.ai/docs/features/zdr
 BYOK_OPENROUTER_ZDR_NOTES_MODEL = 'openai/gpt-5-mini'
 _BYOK_MODEL_PROFILE = {**_MANAGED_MODEL_PROFILE, **_BYOK_GEMINI_ROUTES}
+# AI Listener self-hosted profile: every feature on Groq (OpenAI-compatible).
+# Select with MODEL_QOS=groq + GROQ_API_KEY. Model overridable via GROQ_LLM_MODEL
+# (read at startup, like the pinned feature below); default verified on Groq
+# /models 2026-12-30. web_search stays Perplexity-only and is not served here.
+_GROQ_MODEL = os.getenv('GROQ_LLM_MODEL', '').strip() or 'openai/gpt-oss-120b'
+_GROQ_MODEL_PROFILE = {
+    feature: (model, provider) if provider == 'perplexity' else (_GROQ_MODEL, 'groq')
+    for feature, (model, provider) in _MANAGED_MODEL_PROFILE.items()
+}
 MODEL_QOS_PROFILES: Dict[str, Dict[str, Tuple[str, str]]] = {
     'premium': dict(_MANAGED_MODEL_PROFILE),
     'max': dict(_MANAGED_MODEL_PROFILE),
     'byok': dict(_BYOK_MODEL_PROFILE),
+    'groq': dict(_GROQ_MODEL_PROFILE),
 }
 
 # Pinned features — (model, provider) fixed regardless of profile or env override.

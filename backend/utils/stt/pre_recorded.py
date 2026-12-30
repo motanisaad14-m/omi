@@ -28,6 +28,9 @@ from config.prerecorded_stt import (
 from config.prerecorded_language import language_class, language_guard_enabled
 from config.prerecorded_vendor import soniox_failover_enabled, vendor_fail_fast_enabled
 from config.stt_provider_policy import (
+    GROQ_DEFAULT_MODEL,
+    GROQ_MODEL_TOKENS,
+    GROQ_PROVIDER,
     MODULATE_PROVIDER,
     PARAKEET_PROVIDER,
     SONIOX_PROVIDER,
@@ -173,6 +176,14 @@ def get_prerecorded_service(language: Optional[str] = 'en') -> Tuple[str, Option
 
     base_lang = normalized_stt_language(language.strip() if isinstance(language, str) else None)
     if requires_multilingual(language) and base_lang in {'', 'und', 'multi', 'unknown'}:
+        # An explicitly configured Groq Whisper token serves auto-detect too.
+        for m in get_prerecorded_models():
+            if m.strip().lower() in GROQ_MODEL_TOKENS and provider_is_enabled(
+                GROQ_PROVIDER, STTServingSurface.PRERECORDED
+            ):
+                model = GROQ_DEFAULT_MODEL if m.strip().lower() == 'groq-whisper' else m.strip().lower()
+                return PrerecordedSTTService.GROQ, 'multi', model
+            break
         if provider_is_enabled(MODULATE_PROVIDER, STTServingSurface.PRERECORDED):
             return PrerecordedSTTService.MODULATE, 'multi', 'velma-2'
         raise TranscriptionFailure(TranscriptionOutcome.CONFIG_ERROR, retryable=False)
@@ -188,6 +199,13 @@ def get_prerecorded_service(language: Optional[str] = 'en') -> Tuple[str, Option
             if m == 'parakeet' and provider_is_enabled(PARAKEET_PROVIDER, STTServingSurface.PRERECORDED):
                 if parakeet_supports_language(STTServingSurface.PRERECORDED, base_lang):
                     return PrerecordedSTTService.PARAKEET, base_lang, 'parakeet'
+            if m.strip().lower() in GROQ_MODEL_TOKENS and provider_is_enabled(
+                GROQ_PROVIDER, STTServingSurface.PRERECORDED
+            ):
+                # Groq Whisper is multilingual (Hindi included) and detects the
+                # language itself; pass the base code as the hint when known.
+                model = GROQ_DEFAULT_MODEL if m.strip().lower() == 'groq-whisper' else m.strip().lower()
+                return PrerecordedSTTService.GROQ, base_lang, model
         return None
 
     selected = select(get_prerecorded_models())
@@ -1063,6 +1081,167 @@ class ModulatePrerecordedProvider(PrerecordedSTTProvider):
         )
 
 
+# ---------------------------------------------------------------------------
+# Groq Whisper (AI Listener self-hosted batch STT)
+#
+# Groq exposes Whisper only as a REST transcription endpoint — there is no
+# websocket streaming API — so Groq serves the pre-recorded / Transcribe-Later
+# path only. Live recording still needs a streaming provider (Modulate/Soniox)
+# or on-device STT; do not claim live Groq transcription. Whisper does not
+# diarize: every word is SPEAKER_00 until the speaker-clustering/rename layer
+# or a diarization provider assigns speakers.
+# ---------------------------------------------------------------------------
+
+_GROQ_TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=60.0, pool=10.0)
+_GROQ_TRANSCRIPTIONS_URL = 'https://api.groq.com/openai/v1/audio/transcriptions'
+
+
+def groq_batch_words(
+    result: Any, return_language: bool, language: Optional[str]
+) -> Union[List[Dict[str, Any]], Tuple[List[Dict[str, Any]], str]]:
+    """Parse one Groq Whisper verbose_json body into the shared word shape."""
+    if not isinstance(result, dict) or not isinstance(result.get('text'), str):
+        raise RuntimeError('Groq Whisper response must carry transcript text')
+    words: List[Dict[str, Any]] = []
+    for word in result.get('words') or []:
+        text = str(word.get('word') or '').strip()
+        if not text:
+            continue
+        words.append(
+            {
+                'timestamp': [float(word.get('start') or 0.0), float(word.get('end') or 0.0)],
+                'speaker': 'SPEAKER_00',
+                'text': text,
+            }
+        )
+    if not words:
+        for segment in result.get('segments') or []:
+            text = str(segment.get('text') or '').strip()
+            if not text:
+                continue
+            words.append(
+                {
+                    'timestamp': [float(segment.get('start') or 0.0), float(segment.get('end') or 0.0)],
+                    'speaker': 'SPEAKER_00',
+                    'text': text,
+                }
+            )
+    if not words and result['text'].strip():
+        words.append(
+            {
+                'timestamp': [0.0, float(result.get('duration') or 0.0)],
+                'speaker': 'SPEAKER_00',
+                'text': result['text'].strip(),
+            }
+        )
+    if return_language:
+        # Groq reports a language name ("hindi"), not an ISO code.
+        name_map = {'hindi': 'hi', 'english': 'en', 'urdu': 'ur'}
+        raw = str(result.get('language') or '').strip().lower()
+        detected = name_map.get(raw) or normalized_stt_language(raw) or normalized_stt_language(language) or 'multi'
+        return words, detected
+    return words
+
+
+@timeit
+def groq_prerecorded_from_bytes(
+    audio_bytes: bytes,
+    sample_rate: int = 16000,
+    diarize: bool = True,
+    attempts: int = 0,
+    return_language: bool = False,
+    language: Optional[str] = None,
+    *,
+    model: str = GROQ_DEFAULT_MODEL,
+) -> Union[List[Dict[str, Any]], Tuple[List[Dict[str, Any]], str]]:
+    """Transcribe WAV bytes with Groq Whisper. `diarize` is accepted for the
+    shared provider shape; Whisper itself returns a single speaker."""
+    require_provider_environment(PrerecordedSTTService.GROQ)
+    api_key = os.environ['GROQ_API_KEY']
+    data: Dict[str, Any] = {
+        'model': model,
+        'response_format': 'verbose_json',
+        'timestamp_granularities[]': ['word', 'segment'],
+    }
+    # Auto language detection by default: forcing a hint hurts Hinglish /
+    # code-switched speech (Hindi+English in one sentence), which Whisper
+    # handles best when it detects the language itself. Set
+    # GROQ_WHISPER_LANGUAGE=<iso> only to pin a single-language deployment.
+    hint = normalized_stt_language(os.environ.get('GROQ_WHISPER_LANGUAGE'))
+    if hint and hint not in {'multi', 'und', 'unknown', 'auto'}:
+        data['language'] = hint
+    with httpx.Client(timeout=_GROQ_TIMEOUT) as client:
+        response = client.post(
+            _GROQ_TRANSCRIPTIONS_URL,
+            headers={'Authorization': f'Bearer {api_key}'},
+            files={'file': ('audio.wav', audio_bytes, 'audio/wav')},
+            data=data,
+        )
+    if response.status_code != 200:
+        # Never surface the raw provider body (may echo request data).
+        raise TranscriptionFailure(
+            TranscriptionOutcome.UPSTREAM_ERROR,
+            provider=PrerecordedSTTService.GROQ,
+            retryable=response.status_code >= 500 or response.status_code == 429,
+        )
+    return groq_batch_words(response.json(), return_language, language)
+
+
+class GroqPrerecordedProvider(PrerecordedSTTProvider):
+    def __init__(self, model: str = GROQ_DEFAULT_MODEL):
+        self.served_provider = GROQ_PROVIDER
+        self.served_model = model
+
+    def transcribe_url(
+        self,
+        audio_url: str,
+        speakers_count: Optional[int] = None,
+        attempts: int = 0,
+        return_language: bool = False,
+        diarize: bool = True,
+        language: Optional[str] = None,
+        keywords: Optional[Sequence[str]] = None,
+    ) -> Union[List[Dict[str, Any]], Tuple[List[Dict[str, Any]], str]]:
+        with httpx.Client(timeout=_GROQ_TIMEOUT, follow_redirects=True) as client:
+            response = client.get(audio_url)
+            response.raise_for_status()
+            audio_bytes = response.content
+        return groq_prerecorded_from_bytes(
+            audio_bytes,
+            diarize=diarize,
+            attempts=attempts,
+            return_language=return_language,
+            language=language,
+            model=self.served_model,
+        )
+
+    def transcribe_bytes(
+        self,
+        audio_bytes: bytes,
+        sample_rate: int = 16000,
+        diarize: bool = True,
+        attempts: int = 0,
+        encoding: Optional[str] = None,
+        channels: int = 1,
+        language: Optional[str] = None,
+        return_language: bool = False,
+        keywords: Optional[Sequence[str]] = None,
+        *,
+        language_hint: Optional[str] = None,
+    ) -> Union[List[Dict[str, Any]], Tuple[List[Dict[str, Any]], str]]:
+        if encoding:
+            audio_bytes = _wrap_pcm_as_wav(audio_bytes, sample_rate, channels)
+        return groq_prerecorded_from_bytes(
+            audio_bytes,
+            sample_rate=sample_rate,
+            diarize=diarize,
+            attempts=attempts,
+            return_language=return_language,
+            language=language_hint or language,
+            model=self.served_model,
+        )
+
+
 _PARAKEET_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
 _PARAKEET_URL_DOWNLOAD_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
 _PARAKEET_MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
@@ -1423,6 +1602,8 @@ def get_prerecorded_provider(
         return ModulatePrerecordedProvider()
     if service == PrerecordedSTTService.PARAKEET:
         return ParakeetPrerecordedProvider()
+    if service == PrerecordedSTTService.GROQ:
+        return GroqPrerecordedProvider(model=model or GROQ_DEFAULT_MODEL)
     raise RuntimeError(f'Unsupported serving pre-recorded STT provider {service!r} ({model!r})')
 
 

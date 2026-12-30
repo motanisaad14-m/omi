@@ -54,6 +54,12 @@ _usage_callback = get_usage_callback()
 # Google's OpenAI-compatible endpoint — used only for BYOK users who bring their
 # own AI Studio API key. Platform Gemini calls use ChatGoogleGenerativeAI.
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+GROQ_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
+# Verified against Groq /models on 2026-12-30: llama-3.3-70b-versatile is not
+# offered on this account; gpt-oss-120b is the strongest chat model listed.
+def groq_default_model() -> str:
+    """Groq chat model, read at call time so GROQ_LLM_MODEL can rotate it."""
+    return os.environ.get('GROQ_LLM_MODEL', '').strip() or 'openai/gpt-oss-120b'
 
 
 @dataclass(frozen=True)
@@ -75,6 +81,11 @@ OPENAI_COMPATIBLE_PROVIDERS: Dict[str, OpenAICompatibleProviderConfig] = {
         base_url="https://openrouter.ai/api/v1",
         default_headers={"X-Title": "Omi Chat"},
         prefix_google_models=True,
+    ),
+    'groq': OpenAICompatibleProviderConfig(
+        name='groq',
+        api_key_env='GROQ_API_KEY',
+        base_url=GROQ_OPENAI_BASE_URL,
     ),
 }
 
