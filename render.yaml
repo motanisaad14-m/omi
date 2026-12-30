@@ -1,0 +1,37 @@
+# Elara backend — free hosting on Render (Prince's existing Render account).
+# Render reads this file when you create a Blueprint from this repo/branch.
+# Secrets are NOT in this file: set them in Render dashboard > Environment.
+services:
+  - type: web
+    name: elara-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: ai-listener/phone-first
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    # Render injects $PORT; backend_server.py hardcodes 8080, so override.
+    dockerCommand: sh -c "uvicorn main:app --host 0.0.0.0 --port $PORT --loop uvloop --timeout-graceful-shutdown 60"
+    healthCheckPath: /docs
+    autoDeploy: true
+    envVars:
+      # --- set these in the dashboard (sync: false = Render prompts you) ---
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: ENCRYPTION_SECRET
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_AUTH_PROJECT_ID
+        sync: false
+      # --- fixed Elara/Groq config ---
+      - key: MODEL_QOS
+        value: groq
+      - key: STT_PRERECORDED_MODEL
+        value: groq-whisper
+      - key: MEMORY_ENABLED
+        value: "on"
+      - key: PYTHONUNBUFFERED
+        value: "1"
