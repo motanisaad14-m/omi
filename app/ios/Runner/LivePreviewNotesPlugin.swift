@@ -1,4 +1,5 @@
 import Flutter
+#if canImport(FoundationModels)
 import FoundationModels
 
 /// On-device live notes for local-preview sessions, drafted with Apple
@@ -170,3 +171,9 @@ enum LivePreviewNotesPolicy {
             || (0x0e00...0x0e7f).contains(scalar) // Thai
     }
 }
+#else
+@MainActor
+final class LivePreviewNotesPlugin {
+    init(messenger: FlutterBinaryMessenger) {}
+}
+#endif
