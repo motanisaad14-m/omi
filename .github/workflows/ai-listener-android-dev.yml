@@ -65,8 +65,8 @@ jobs:
           mkdir -p android/app/src/dev/ android/app/src/prod/
           cp lib/elara_firebase_options.dart lib/firebase_options_dev.dart
           cp lib/elara_firebase_options.dart lib/firebase_options_prod.dart
-          cp setup/prebuilt/google-services-elara.json android/app/src/dev/google-services.json
-          cp setup/prebuilt/google-services-elara.json android/app/src/prod/google-services.json
+          cp setup/prebuilt/elara-google-services.json android/app/src/dev/google-services.json
+          cp setup/prebuilt/elara-google-services.json android/app/src/prod/google-services.json
           printf 'API_BASE_URL=https://elara-backend-goet.onrender.com/\n' > .dev.env
           printf 'API_BASE_URL=https://elara-backend-goet.onrender.com/\n' > .env
           cat .dev.env
