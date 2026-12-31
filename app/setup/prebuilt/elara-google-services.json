@@ -7,6 +7,25 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:163519236777:android:68c5ab8357566a64fd37b8",
+        "android_client_info": {
+          "package_name": "com.friend.ios"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdjzEjk9FpGbFUsbzL60kbZhgj1zBYjRI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:163519236777:android:a4ca939fa0a72dacfd37b8",
         "android_client_info": {
           "package_name": "com.friend.ios.dev"

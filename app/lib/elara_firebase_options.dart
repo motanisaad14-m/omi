@@ -25,7 +25,7 @@ class DefaultFirebaseOptions {
 
   static const android = FirebaseOptions(
     apiKey: 'AIzaSyBdjzEjk9FpGbFUsbzL60kbZhgj1zBYjRI',
-    appId: '1:163519236777:android:a4ca939fa0a72dacfd37b8',
+    appId: '1:163519236777:android:68c5ab8357566a64fd37b8',
     messagingSenderId: '163519236777',
     projectId: 'elara-app-5c1cb',
     storageBucket: 'elara-app-5c1cb.firebasestorage.app',
