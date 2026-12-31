@@ -52,6 +52,9 @@ jobs:
           flutter pub get
           dart run build_runner build --delete-conflicting-outputs
 
+      - name: Pod install
+        working-directory: app
+        run: cd ios && pod install
       - name: Build unsigned iOS app
         run: |
           flutter build ios --flavor dev --release --no-codesign \
