@@ -78,7 +78,7 @@ jobs:
 
       - name: Build dev debug APK
         run: |
-          flutter build apk --flavor dev --debug \
+          flutter build apk --flavor prod --debug \
             --dart-define=OMI_APP_PROFILE=local_prod \
             --dart-define=OMI_API_BASE_URL=https://elara-backend-goet.onrender.com/
           ls -lh build/app/outputs/flutter-apk/
