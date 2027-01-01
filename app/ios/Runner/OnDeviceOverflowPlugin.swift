@@ -1,3 +1,4 @@
+#if canImport(FoundationModels)
 import Flutter
 import AVFoundation
 import Speech
@@ -357,3 +358,12 @@ final class OnDeviceOverflowPlugin {
     }
     private enum OverflowError: Error { case invalidArguments, modelMissing, summaryUnavailable, timedOut }
 }
+
+#else
+import Flutter
+@MainActor
+final class OnDeviceOverflowPlugin {
+    init(messenger: FlutterBinaryMessenger) {}
+    static func registerBackgroundTask() {}
+}
+#endif
