@@ -14,8 +14,8 @@ enum AppEnvironmentProfile {
   ),
   localProd(
     name: 'local_prod',
-    defaultApiBaseUrl: 'http://127.0.0.1:8000/',
-    firebaseProjectId: 'based-hardware',
+    defaultApiBaseUrl: 'https://elara-backend-goet.onrender.com/',
+    firebaseProjectId: 'elara-app-5c1cb',
     authCallbackScheme: 'omi',
     usesFirebaseAuthEmulator: false,
     allowsProductionData: true,
